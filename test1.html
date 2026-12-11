@@ -1,0 +1,1050 @@
+﻿<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>跨系知識大亂鬥 - 網頁版 3D 原型 (電機 vs 護理)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body { width: 100%; height: 100%; touch-action: none; overscroll-behavior: none; } body { overflow: hidden; font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif; background: #111; color: #fff; }
+    #canvas-container { width: 100vw; height: 100vh; display: block; }
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; width: 16px; height: 16px;
+      transform: translate(-50%, -50%); pointer-events: none; z-index: 10;
+    }
+    #crosshair::before, #crosshair::after {
+      content: ''; position: absolute; background: rgba(0, 255, 170, 0.9);
+    }
+    #crosshair::before { top: 7px; left: 0; width: 16px; height: 2px; }
+    #crosshair::after { top: 0; left: 7px; width: 2px; height: 16px; }
+    #crosshair.overheated::before, #crosshair.overheated::after { background: #ff3b3b; }
+    #scoreboard {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 24px; align-items: center;
+      background: rgba(15, 23, 42, 0.85); padding: 10px 28px;
+      border-radius: 12px; border: 1px solid rgba(255,255,255,0.15); z-index: 10;
+    }
+    .team-score { text-align: center; }
+    .team-ee { color: #38bdf8; font-weight: bold; font-size: 18px; }
+    .team-ns { color: #f472b6; font-weight: bold; font-size: 18px; }
+    .score-num { font-size: 26px; font-weight: 900; }
+    #timer { font-size: 24px; font-weight: bold; color: #fbbf24; min-width: 70px; text-align: center; }
+    #quiz-hud {
+      position: fixed; top: 95px; left: 50%; transform: translateX(-50%);
+      width: 520px; max-width: 90vw;
+      background: rgba(15, 23, 42, 0.92); border: 2px solid #f472b6;
+      border-radius: 14px; padding: 16px 20px; z-index: 15;
+      display: none; box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    }
+    #quiz-target-name { font-size: 13px; color: #f472b6; font-weight: bold; margin-bottom: 4px; }
+    #quiz-question { font-size: 19px; font-weight: bold; margin-bottom: 12px; line-height: 1.4; }
+    .quiz-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .quiz-opt {
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
+      padding: 8px 12px; border-radius: 8px; font-size: 15px;
+    }
+    .quiz-opt span { color: #fbbf24; font-weight: bold; margin-right: 6px; }
+    #status-banner {
+      position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%);
+      padding: 10px 22px; border-radius: 999px; font-weight: bold; font-size: 16px;
+      background: rgba(0,0,0,0.75); border: 1px solid rgba(255,255,255,0.2);
+      display: none; z-index: 20;
+    }
+    #bottom-bar {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.85); padding: 10px 20px; border-radius: 10px;
+      font-size: 14px; color: #cbd5e1; display: flex; gap: 18px; z-index: 10;
+    }
+    .key { background: #334155; color: #fff; padding: 2px 7px; border-radius: 4px; font-weight: bold; }
+    .overhead-label {
+      position: fixed; transform: translate(-50%, -100%); pointer-events: none;
+      background: rgba(15, 23, 42, 0.88); padding: 5px 10px; border-radius: 8px;
+      font-size: 13px; text-align: center; white-space: nowrap; border: 1px solid rgba(255,255,255,0.25);
+      z-index: 5;
+    }
+    #overlay {
+      position: fixed; inset: 0; background: rgba(9, 13, 24, 0.92);
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      text-align: center; padding: 24px; z-index: 50;
+      touch-action: manipulation;
+    }
+    #overlay h1 { font-size: 36px; margin-bottom: 12px; color: #38bdf8; }
+    #overlay p { max-width: 600px; line-height: 1.7; color: #cbd5e1; margin-bottom: 24px; font-size: 16px; }
+    #start-btn {
+      background: linear-gradient(135deg, #0284c7, #2563eb); color: #fff;
+      border: none; padding: 14px 36px; font-size: 20px; font-weight: bold;
+      border-radius: 12px; cursor: pointer; box-shadow: 0 4px 20px rgba(37,99,235,0.5);
+    }
+    #start-btn:hover { filter: brightness(1.1); }
+    #start-btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; pointer-events: auto; position: relative; z-index: 60; }
+
+    /* Rotate notice for mobile portrait */
+    #rotate-notice {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 13, 24, 0.96);
+      z-index: 80;
+      color: #fff;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      flex-direction: column;
+      gap: 14px;
+    }
+    #rotate-notice .icon { font-size: 56px; line-height: 1; }
+    #rotate-notice .title { font-size: 24px; font-weight: 800; color: #38bdf8; }
+    #rotate-notice .desc { font-size: 15px; color: #cbd5e1; line-height: 1.7; max-width: 320px; }
+    @media (pointer: coarse) and (orientation: portrait) {
+      #rotate-notice { display: flex; }
+    }
+    @media (pointer: coarse) and (orientation: landscape) {
+      #mobile-controls { display: block; }
+      #bottom-bar { display: none; }
+      #quiz-hud { top: 58px; width: min(520px, 70vw); padding: 10px 14px; }
+      #quiz-question { font-size: 16px; margin-bottom: 8px; }
+      .quiz-opt { font-size: 13px; padding: 6px 8px; }
+      #scoreboard { top: 8px; padding: 6px 14px; gap: 12px; }
+      .score-num { font-size: 20px; }
+      #timer { font-size: 18px; min-width: 52px; }
+      #overlay h1 { font-size: 28px; }
+      #overlay p { font-size: 14px; margin-bottom: 16px; max-height: 45vh; overflow: auto; }
+      #start-btn { padding: 12px 28px; font-size: 18px; }
+    }
+
+    /* Mobile controls */
+    #mobile-controls {
+      display: none;
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 30;
+      touch-action: none;
+    }
+    @media (pointer: coarse), (max-width: 900px) {
+      #mobile-controls { display: block; }
+      #bottom-bar { display: none; }
+      #quiz-hud { top: 72px; width: min(520px, 92vw); }
+      #scoreboard { padding: 8px 14px; gap: 12px; }
+      .score-num { font-size: 22px; }
+      #timer { font-size: 20px; min-width: 56px; }
+    }
+    #joystick-zone {
+      position: absolute;
+      left: 24px;
+      bottom: 28px;
+      width: 160px;
+      height: 160px;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    #joystick-base {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.08);
+      border: 2px solid rgba(148,163,184,0.55);
+      box-shadow: inset 0 0 20px rgba(0,0,0,0.35);
+    }
+    #joystick-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 72px;
+      height: 72px;
+      margin-left: -36px;
+      margin-top: -36px;
+      border-radius: 50%;
+      background: rgba(56,189,248,0.35);
+      border: 2px solid rgba(56,189,248,0.9);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+      transform: translate(0px, 0px);
+    }
+    #joystick-hint {
+      position: absolute;
+      left: 50%; top: 50%; transform: translate(-50%, -50%);
+      color: rgba(255,255,255,0.35); font-size: 12px; pointer-events: none;
+    }
+    #action-zone {
+      position: absolute;
+      right: 20px;
+      bottom: 24px;
+      display: flex;
+      align-items: flex-end;
+      gap: 14px;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    #rescue-btn {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      border: 2px solid rgba(74,222,128,0.95);
+      background: rgba(34,197,94,0.25);
+      color: #dcfce7;
+      font-size: 16px;
+      font-weight: bold;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+      touch-action: none;
+      user-select: none;
+    }
+    #rescue-btn:active, #rescue-btn.active { background: rgba(34,197,94,0.5); transform: scale(0.96); }
+    #aimpad {
+      position: relative;
+      width: 170px;
+      height: 170px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.07);
+      border: 2px solid rgba(251,191,36,0.75);
+      box-shadow: 0 4px 18px rgba(0,0,0,0.35);
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+    }
+    #aimpad::before, #aimpad::after {
+      content: '';
+      position: absolute;
+      background: rgba(255,255,255,0.25);
+      z-index: 2;
+      pointer-events: none;
+    }
+    #aimpad::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+    #aimpad::after { top: 50%; left: 0; width: 100%; height: 2px; transform: translateY(-50%); }
+    #aimpad-center {
+      position: absolute;
+      left: 50%; top: 50%;
+      width: 52px; height: 52px;
+      margin-left: -26px; margin-top: -26px;
+      border-radius: 50%;
+      background: rgba(15,23,42,0.9);
+      border: 2px solid rgba(251,191,36,0.9);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px;
+      z-index: 4;
+      pointer-events: none;
+    }
+    .aim-label {
+      position: absolute;
+      color: #fff;
+      font-weight: 900;
+      font-size: 20px;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.8);
+      z-index: 3;
+      pointer-events: none;
+    }
+    .aim-label small { display:block; font-size:10px; color:#fde68a; font-weight:700; }
+    .aim-label.q2 { left: 22%; top: 20%; } /* 第2象限(左上) => 選項1 */
+    .aim-label.q1 { right: 22%; top: 20%; } /* 第1象限(右上) => 選項2 */
+    .aim-label.q3 { left: 22%; bottom: 20%; } /* 第3象限(左下) => 選項3 */
+    .aim-label.q4 { right: 22%; bottom: 20%; } /* 第4象限(右下) => 選項4 */
+    #aimpad-highlight {
+      position: absolute;
+      inset: 0;
+      background: transparent;
+      z-index: 1;
+      pointer-events: none;
+    }
+    #aimpad-hint {
+      position: absolute;
+      right: 22px;
+      bottom: 202px;
+      color: rgba(255,255,255,0.65);
+      font-size: 12px;
+      text-align: right;
+      pointer-events: none;
+    }
+    @media (max-width: 520px) {
+      #joystick-zone { width: 132px; height: 132px; left: 14px; bottom: 18px; }
+      #joystick-knob { width: 60px; height: 60px; margin-left:-30px; margin-top:-30px; }
+      #aimpad { width: 150px; height: 150px; }
+      #rescue-btn { width: 64px; height: 64px; font-size: 14px; }
+      #action-zone { right: 12px; bottom: 16px; gap: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="crosshair"></div>
+
+  <div id="scoreboard">
+    <div class="team-score">
+      <div class="team-ee">⚡ 電機系 (藍隊)</div>
+      <div class="score-num" id="score-ee">0</div>
+    </div>
+    <div id="timer">01:30</div>
+    <div class="team-score">
+      <div class="team-ns">🩺 護理系 (粉紅隊)</div>
+      <div class="score-num" id="score-ns">0</div>
+    </div>
+  </div>
+
+  <div id="quiz-hud">
+    <div id="quiz-target-name">鎖定目標：護理系對手</div>
+    <div id="quiz-question">題目載入中...</div>
+    <div class="quiz-options" id="quiz-options"></div>
+  </div>
+
+  <div id="status-banner"></div>
+
+  <div id="bottom-bar">
+    <div><span class="key">W A S D</span> 移動</div>
+    <div><span class="key">滑鼠</span> 瞄準敵人</div>
+    <div><span class="key">1</span> <span class="key">2</span> <span class="key">3</span> <span class="key">4</span> 作答定身敵人</div>
+    <div><span class="key">F</span> 救援凍結隊友</div>
+  </div>
+
+
+  <div id="mobile-controls">
+    <div id="joystick-zone">
+      <div id="joystick-base">
+        <div id="joystick-knob"></div>
+        <div id="joystick-hint">移動</div>
+      </div>
+    </div>
+    <div id="action-zone">
+      <button id="rescue-btn" type="button">救援</button>
+      <div id="aimpad" aria-label="answer-pad">
+        <div class="aim-label q2">1<small>左上</small></div>
+        <div class="aim-label q1">2<small>右上</small></div>
+        <div class="aim-label q3">3<small>左下</small></div>
+        <div class="aim-label q4">4<small>右下</small></div>
+        <div id="aimpad-center">🔍</div>
+        <div id="aimpad-highlight"></div>
+      </div>
+    </div>
+  </div>
+  <div id="rotate-notice">
+    <div class="icon">📱➡️📺</div>
+    <div class="title">請將手機轉為橫向</div>
+    <div class="desc">本遊戲在手機上以橫向螢幕操作。請先旋轉手機，轉成橫向後即可點擊開始遊戲。</div>
+  </div>
+  <div id="overlay">
+    <h1>跨系知識大亂鬥：電機 vs 護理</h1>
+    <p>
+      你代表<b>電機系（藍方）</b>！每秒累積積分，站在中央<b>黃色高分區</b>可獲得 <b>3 分/秒</b>。<br/>
+      將準心對準<b>護理系（粉方）敵人</b>，畫面會顯示對方題目；按鍵盤 <b>1~4</b> 或用手機右下放大鏡按住往對應象限放開來作答，答對可將敵人<b>定身 3 秒</b>（答錯準心過熱 2 秒）。<br/>
+      隊友被定身時，靠近後按 <b>F</b> 或點左下「救援」可救人並獲得額外分數。<br/>
+      <b>手機操作：</b>左下圓形搖桿移動；右下放大鏡分四象限（左上=1、右上=2、左下=3、右下=4）按住拖到象限放開作答；放大鏡左邊為救援按鈕；手指拖曳畫面可轉動視角。
+    </p>
+    <button id="start-btn">點擊進入競技場（點擊/觸控開始）</button>
+  </div>
+
+  <script src="./three.min.js"></script>
+  <script>
+    const NURSING_QUESTIONS = [
+      { q: "靜脈注射的英文醫學縮寫是？", opts: ["IM", "IV", "SC", "PO"], ans: 1 },
+      { q: "成人正常安靜狀態下的心跳速率範圍？", opts: ["40-50 次/分", "60-100 次/分", "110-130 次/分", "140-160 次/分"], ans: 1 },
+      { q: "急救口訣 CPR 中，胸部按壓與吹氣的比例為？", opts: ["15 : 2", "30 : 2", "50 : 5", "10 : 1"], ans: 1 },
+      { q: "測量血壓時，壓脈帶應綁在手肘窩上方幾公分？", opts: ["0.5 公分", "2-3 公分", "10 公分", "直接壓在關節上"], ans: 1 },
+      { q: "下列何者屬於「無菌技術」的正確原則？", opts: ["無菌區低於腰部仍算無菌", "轉身背對無菌區不影響", "潮濕的無菌包視為已染污", "手可以越過無菌區上方"], ans: 2 },
+      { q: "胰島素（Insulin）最常採用的給藥途徑是？", opts: ["皮下注射 (SC)", "肌肉注射 (IM)", "動脈注射", "口服吞嚥"], ans: 0 },
+      { q: "成人正常體溫（耳溫）超過幾度通常定義為發燒？", opts: ["36.5°C", "37.0°C", "38.0°C", "39.5°C"], ans: 2 },
+      { q: "護理交班常用的 SBAR 溝通模式，R 代表什麼？", opts: ["Room 房號", "Recommendation 建議", "Rest 休息", "Record 病歷號"], ans: 1 }
+    ];
+
+    const EE_QUESTIONS = [
+      { q: "歐姆定律的公式為 V = I × R，若 R=10Ω、I=2A，電壓 V 為？", opts: ["5V", "12V", "20V", "0.2V"], ans: 2 },
+      { q: "數位邏輯中，兩輸入皆為 1 輸出才為 1 的閘是？", opts: ["OR 閘", "AND 閘", "XOR 閘", "NOT 閘"], ans: 1 },
+      { q: "電容（Capacitor）在電路中的基本單位是？", opts: ["亨利 (H)", "歐姆 (Ω)", "法拉 (F)", "韋伯 (Wb)"], ans: 2 },
+      { q: "台灣一般家用插座的交流電頻率為多少 Hz？", opts: ["50 Hz", "60 Hz", "100 Hz", "120 Hz"], ans: 1 }
+    ];
+
+    let gameRunning = false;
+    let timeRemaining = 90;
+    let scoreEE = 0;
+    let scoreNS = 0;
+
+    const player = {
+      team: 'EE',
+      pos: new THREE.Vector3(0, 1.7, 18),
+      yaw: 0,
+      pitch: 0,
+      frozenTimer: 0,
+      immuneTimer: 0,
+      overheatTimer: 0
+    };
+
+    const keys = {};
+    let lockedEnemy = null;
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f172a);
+    scene.fog = new THREE.Fog(0x0f172a, 20, 65);
+
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 100);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    container.appendChild(renderer.domElement);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+    scene.add(ambientLight);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(15, 30, 15);
+    scene.add(dirLight);
+
+    const floorGeo = new THREE.PlaneGeometry(50, 50);
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    const gridHelper = new THREE.GridHelper(50, 25, 0x334155, 0x334155);
+    scene.add(gridHelper);
+
+    const zoneRadius = 6.5;
+    const zoneGeo = new THREE.RingGeometry(0.1, zoneRadius, 48);
+    const zoneMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.25 });
+    const bonusZone = new THREE.Mesh(zoneGeo, zoneMat);
+    bonusZone.rotation.x = -Math.PI / 2;
+    bonusZone.position.y = 0.03;
+    scene.add(bonusZone);
+
+    const obstacles = [];
+    function createWall(x, y, z, w, h, d, color = 0x475569) {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const mat = new THREE.MeshStandardMaterial({ color });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      scene.add(mesh);
+      obstacles.push({ mesh, minX: x - w/2 - 0.6, maxX: x + w/2 + 0.6, minZ: z - d/2 - 0.6, maxZ: z + d/2 + 0.6 });
+    }
+    createWall(0, 2, -25, 50, 4, 1, 0x334155);
+    createWall(0, 2, 25, 50, 4, 1, 0x334155);
+    createWall(-25, 2, 0, 1, 4, 50, 0x334155);
+    createWall(25, 2, 0, 1, 4, 50, 0x334155);
+    createWall(-10, 1.5, -8, 4, 3, 1.5);
+    createWall(10, 1.5, -8, 4, 3, 1.5);
+    createWall(-10, 1.5, 8, 4, 3, 1.5);
+    createWall(10, 1.5, 8, 4, 3, 1.5);
+
+    const bots = [];
+
+    function spawnBot(name, team, x, z) {
+      const group = new THREE.Group();
+      const baseColor = team === 'EE' ? 0x0284c7 : 0xec4899;
+      const bodyGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.8, 16);
+      const bodyMat = new THREE.MeshStandardMaterial({ color: baseColor });
+      const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+      bodyMesh.position.y = 0.9;
+      group.add(bodyMesh);
+
+      const headGeo = new THREE.SphereGeometry(0.42, 16, 16);
+      const headMesh = new THREE.Mesh(headGeo, bodyMat);
+      headMesh.position.y = 2.1;
+      group.add(headMesh);
+
+      const shieldGeo = new THREE.RingGeometry(0.75, 0.95, 24);
+      const shieldMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide });
+      const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
+      shieldMesh.rotation.x = -Math.PI / 2;
+      shieldMesh.position.y = 0.05;
+      shieldMesh.visible = false;
+      group.add(shieldMesh);
+
+      group.position.set(x, 0, z);
+      scene.add(group);
+
+      const labelEl = document.createElement('div');
+      labelEl.className = 'overhead-label';
+      document.body.appendChild(labelEl);
+
+      const bot = {
+        name, team, group, bodyMat, shieldMesh, labelEl,
+        baseColor,
+        frozenTimer: 0,
+        immuneTimer: 0,
+        moveTarget: new THREE.Vector3((Math.random()-0.5)*20, 0, (Math.random()-0.5)*20),
+        aiThinkTimer: 1 + Math.random() * 2,
+        question: null
+      };
+      assignNewQuestion(bot);
+      bots.push(bot);
+      return bot;
+    }
+
+    function assignNewQuestion(bot) {
+      const pool = bot.team === 'NS' ? NURSING_QUESTIONS : EE_QUESTIONS;
+      bot.question = pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    spawnBot('電機系-阿哲', 'EE', -6, 16);
+    spawnBot('電機系-小宇', 'EE', 6, 16);
+    spawnBot('護理系-小美', 'NS', -8, -16);
+    spawnBot('護理系-雅婷', 'NS', 0, -18);
+    spawnBot('護理系-佳穎', 'NS', 8, -16);
+
+    const overlay = document.getElementById('overlay');
+    const startBtn = document.getElementById('start-btn');
+
+    let isMouseDown = false;
+
+    let _gameStarting = false;
+    async function startGame(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      if (e && e.stopPropagation) e.stopPropagation();
+      if (timeRemaining <= 0) { location.reload(); return; }
+      if (gameRunning) { overlay.style.display = 'none'; return; }
+      if (_gameStarting) return;
+      _gameStarting = true;
+
+      // 先立即進入遊戲（關鍵：不要等任何 async）
+      gameRunning = true;
+      overlay.style.display = 'none';
+
+      const isMobile = (window.matchMedia && (window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(max-width: 900px)').matches))
+        || /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+      if (isMobile) {
+        // 手機：嘗試全螢幕 + 鎖定橫向（必須在手勢中呼叫；失敗也不影響遊戲）
+        try {
+          const root = document.documentElement;
+          const reqFs = root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen;
+          if (reqFs) {
+            const ret = reqFs.call(root);
+            if (ret && typeof ret.then === 'function') await ret.catch(function () {});
+          }
+        } catch (err) {}
+        try {
+          if (screen.orientation && screen.orientation.lock) {
+            const p = screen.orientation.lock('landscape');
+            if (p && typeof p.catch === 'function') {
+              await p.catch(async function () {
+                try {
+                  const p2 = screen.orientation.lock('landscape-primary');
+                  if (p2 && typeof p2.catch === 'function') await p2.catch(function () {});
+                } catch (e2) {}
+              });
+            }
+          }
+        } catch (err) {}
+        _gameStarting = false;
+        return;
+      }
+
+      // 桌機：嘗試鎖定滑鼠；失敗也不影響遊戲開始
+      try {
+        if (container && container.requestPointerLock) {
+          const p = container.requestPointerLock();
+          if (p && typeof p.catch === 'function') p.catch(function () {});
+        }
+      } catch (err) {}
+      _gameStarting = false;
+    }
+
+    // 多重綁定，確保手機/桌機點擊按鈕都能立刻進入遊戲
+    startBtn.addEventListener('pointerup', startGame, { passive: false });
+    startBtn.addEventListener('touchend', startGame, { passive: false });
+    startBtn.addEventListener('click', startGame, { passive: false });
+    // 保險：overlay 上的點擊如果命中按鈕也可啟動
+    overlay.addEventListener('touchend', function (e) {
+      if (e.target === startBtn) startGame(e);
+    }, { passive: false });
+
+    document.addEventListener('pointerlockchange', function () {
+      if (document.pointerLockElement === container) {
+        document._wasLocked = true;
+      } else if (document._wasLocked && timeRemaining > 0) {
+        // 只有曾經成功鎖定後又退出（例如按 ESC）才暫停
+        gameRunning = false;
+        overlay.style.display = 'flex';
+        startBtn.textContent = '繼續遊戲';
+      }
+    });
+
+    document.addEventListener('mousedown', function () { isMouseDown = true; });
+    document.addEventListener('mouseup', function () { isMouseDown = false; });
+
+    document.addEventListener('mousemove', function (e) {
+      if (!gameRunning) return;
+      // 支援 pointer lock 模式與按住滑鼠拖曳模式
+      if (document.pointerLockElement === container || isMouseDown) {
+        player.yaw -= e.movementX * 0.003;
+        player.pitch -= e.movementY * 0.003;
+        player.pitch = Math.max(-Math.PI/3, Math.min(Math.PI/3, player.pitch));
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (!gameRunning) return;
+      if (['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
+        const choiceIdx = parseInt(e.code.replace('Digit', '')) - 1;
+        attemptAnswer(choiceIdx);
+      }
+      if (e.code === 'KeyF') {
+        attemptRescue();
+      }
+    });
+
+    document.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    // ===== Mobile / touch controls =====
+    const joystickZone = document.getElementById('joystick-zone');
+    const joystickKnob = document.getElementById('joystick-knob');
+    const aimpad = document.getElementById('aimpad');
+    const aimpadHighlight = document.getElementById('aimpad-highlight');
+    const rescueBtn = document.getElementById('rescue-btn');
+
+    const moveStick = { active: false, pointerId: null, x: 0, y: 0 }; // x: -1..1 (right+), y: -1..1 (down+)
+    const lookTouch = { active: false, pointerId: null, lastX: 0, lastY: 0 };
+    const aimTouch = { active: false, pointerId: null, quadrant: 0 };
+
+    function setJoystickFromEvent(e) {
+      const rect = joystickZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = rect.width * 0.36;
+      let dx = e.clientX - cx;
+      let dy = e.clientY - cy;
+      const dist = Math.hypot(dx, dy) || 1;
+      const clamped = Math.min(dist, maxR);
+      dx = dx / dist * clamped;
+      dy = dy / dist * clamped;
+      moveStick.x = dx / maxR;
+      moveStick.y = dy / maxR; // up is negative
+      joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    }
+    function resetJoystick() {
+      moveStick.active = false;
+      moveStick.pointerId = null;
+      moveStick.x = 0;
+      moveStick.y = 0;
+      joystickKnob.style.transform = 'translate(0px, 0px)';
+    }
+
+    if (joystickZone) {
+      joystickZone.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        moveStick.active = true;
+        moveStick.pointerId = e.pointerId;
+        if (joystickZone.setPointerCapture) joystickZone.setPointerCapture(e.pointerId);
+        setJoystickFromEvent(e);
+      });
+      joystickZone.addEventListener('pointermove', function (e) {
+        if (!moveStick.active || e.pointerId !== moveStick.pointerId) return;
+        e.preventDefault();
+        setJoystickFromEvent(e);
+      });
+      joystickZone.addEventListener('pointerup', function (e) {
+        if (e.pointerId !== moveStick.pointerId) return;
+        e.preventDefault();
+        resetJoystick();
+      });
+      joystickZone.addEventListener('pointercancel', function (e) {
+        if (e.pointerId !== moveStick.pointerId) return;
+        resetJoystick();
+      });
+    }
+
+    // Touch look: drag on game area to rotate camera (touch devices)
+    container.style.touchAction = 'none';
+    container.addEventListener('pointerdown', function (e) {
+      if (!gameRunning) return;
+      if (e.pointerType === 'mouse') return; // mouse handled by existing mousemove/mouselook
+      lookTouch.active = true;
+      lookTouch.pointerId = e.pointerId;
+      lookTouch.lastX = e.clientX;
+      lookTouch.lastY = e.clientY;
+      if (container.setPointerCapture) container.setPointerCapture(e.pointerId);
+    });
+    container.addEventListener('pointermove', function (e) {
+      if (!lookTouch.active || e.pointerId !== lookTouch.pointerId) return;
+      if (e.pointerType === 'mouse') return;
+      const dx = e.clientX - lookTouch.lastX;
+      const dy = e.clientY - lookTouch.lastY;
+      lookTouch.lastX = e.clientX;
+      lookTouch.lastY = e.clientY;
+      if (gameRunning) {
+        player.yaw -= dx * 0.0055;
+        player.pitch -= dy * 0.0055;
+        player.pitch = Math.max(-Math.PI/3, Math.min(Math.PI/3, player.pitch));
+      }
+    });
+    function endLookTouch(e) {
+      if (e.pointerId === lookTouch.pointerId) {
+        lookTouch.active = false;
+        lookTouch.pointerId = null;
+      }
+    }
+    container.addEventListener('pointerup', endLookTouch);
+    container.addEventListener('pointercancel', endLookTouch);
+
+    // Rescue button
+    if (rescueBtn) {
+      const doRescue = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!gameRunning) return;
+        attemptRescue();
+      };
+      rescueBtn.addEventListener('pointerdown', doRescue);
+      rescueBtn.addEventListener('click', function (e) { e.preventDefault(); });
+    }
+
+    // Aimpad: hold, move to quadrant, release to answer
+    // Mapping: 第2象限(左上) => 選項1, 第1象限(右上) => 選項2, 第3象限(左下) => 選項3, 第4象限(右下) => 選項4
+    function getAimQuadrant(e) {
+      const rect = aimpad.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      const dead = Math.min(rect.width, rect.height) * 0.12;
+      if (Math.hypot(dx, dy) < dead) return 0;
+      if (dx < 0 && dy < 0) return 2; // left-up (Q2) -> option 1
+      if (dx >= 0 && dy < 0) return 1; // right-up (Q1) -> option 2
+      if (dx < 0 && dy >= 0) return 3; // left-down (Q3) -> option 3
+      return 4; // right-down (Q4) -> option 4
+    }
+    function quadrantToOption(q) {
+      if (q === 2) return 0; // option 1
+      if (q === 1) return 1; // option 2
+      if (q === 3) return 2; // option 3
+      if (q === 4) return 3; // option 4
+      return -1;
+    }
+    function updateAimHighlight(q) {
+      if (!aimpadHighlight) return;
+      aimpadHighlight.style.background = 'transparent';
+      aimpadHighlight.style.clipPath = 'none';
+      if (q === 2) { aimpadHighlight.style.background = 'rgba(56,189,248,0.28)'; aimpadHighlight.style.clipPath = 'polygon(0 0, 50% 0, 50% 50%, 0 50%)'; }
+      if (q === 1) { aimpadHighlight.style.background = 'rgba(56,189,248,0.28)'; aimpadHighlight.style.clipPath = 'polygon(50% 0, 100% 0, 100% 50%, 50% 50%)'; }
+      if (q === 3) { aimpadHighlight.style.background = 'rgba(56,189,248,0.28)'; aimpadHighlight.style.clipPath = 'polygon(0 50%, 50% 50%, 50% 100%, 0 100%)'; }
+      if (q === 4) { aimpadHighlight.style.background = 'rgba(56,189,248,0.28)'; aimpadHighlight.style.clipPath = 'polygon(50% 50%, 100% 50%, 100% 100%, 50% 100%)'; }
+    }
+
+    if (aimpad) {
+      aimpad.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        aimTouch.active = true;
+        aimTouch.pointerId = e.pointerId;
+        aimTouch.quadrant = getAimQuadrant(e);
+        updateAimHighlight(aimTouch.quadrant);
+        if (aimpad.setPointerCapture) aimpad.setPointerCapture(e.pointerId);
+      });
+      aimpad.addEventListener('pointermove', function (e) {
+        if (!aimTouch.active || e.pointerId !== aimTouch.pointerId) return;
+        e.preventDefault();
+        aimTouch.quadrant = getAimQuadrant(e);
+        updateAimHighlight(aimTouch.quadrant);
+      });
+      function finishAim(e) {
+        if (!aimTouch.active || e.pointerId !== aimTouch.pointerId) return;
+        e.preventDefault();
+        const q = getAimQuadrant(e) || aimTouch.quadrant;
+        const opt = quadrantToOption(q);
+        aimTouch.active = false;
+        aimTouch.pointerId = null;
+        aimTouch.quadrant = 0;
+        updateAimHighlight(0);
+        if (opt >= 0 && gameRunning) attemptAnswer(opt);
+      }
+      aimpad.addEventListener('pointerup', finishAim);
+      aimpad.addEventListener('pointercancel', function (e) {
+        if (e.pointerId !== aimTouch.pointerId) return;
+        aimTouch.active = false;
+        aimTouch.pointerId = null;
+        aimTouch.quadrant = 0;
+        updateAimHighlight(0);
+      });
+    }
+
+    function showBanner(text, color = '#fff') {
+      const banner = document.getElementById('status-banner');
+      banner.textContent = text;
+      banner.style.color = color;
+      banner.style.display = 'block';
+      clearTimeout(banner._t);
+      banner._t = setTimeout(() => { banner.style.display = 'none'; }, 1800);
+    }
+
+    function attemptAnswer(choiceIdx) {
+      if (player.frozenTimer > 0) {
+        showBanner('❄️ 你目前被定身中，無法作答！', '#38bdf8');
+        return;
+      }
+      if (player.overheatTimer > 0) {
+        showBanner('🔥 準星過熱冷卻中，請稍候！', '#f87171');
+        return;
+      }
+      if (!lockedEnemy) return;
+      if (lockedEnemy.frozenTimer > 0) {
+        showBanner('對方已經被定身了！', '#94a3b8');
+        return;
+      }
+      if (lockedEnemy.immuneTimer > 0) {
+        showBanner('🛡️ 對方處於定身免疫護盾期間！', '#facc15');
+        return;
+      }
+
+      if (choiceIdx === lockedEnemy.question.ans) {
+        lockedEnemy.frozenTimer = 3.0;
+        assignNewQuestion(lockedEnemy);
+        scoreEE += 5;
+        showBanner(`✅ 答對了！成功定身【${lockedEnemy.name}】3 秒 (+5分)`, '#4ade80');
+      } else {
+        player.overheatTimer = 2.0;
+        showBanner('❌ 答錯了！準星過熱卡彈 2 秒！', '#f87171');
+      }
+    }
+
+    function attemptRescue() {
+      if (player.frozenTimer > 0) return;
+      for (const bot of bots) {
+        if (bot.team === 'EE' && bot.frozenTimer > 0) {
+          const dist = player.pos.distanceTo(bot.group.position);
+          if (dist < 4.5) {
+            bot.frozenTimer = 0;
+            bot.immuneTimer = 2.0;
+            scoreEE += 8;
+            showBanner(`🤝 成功救援隊友【${bot.name}】！獲得 +8 救援分`, '#38bdf8');
+            return;
+          }
+        }
+      }
+    }
+
+    function checkWallCollision(x, z) {
+      for (const obs of obstacles) {
+        if (x > obs.minX && x < obs.maxX && z > obs.minZ && z < obs.maxZ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    const raycaster = new THREE.Raycaster();
+    function updateTargetLock() {
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const enemyMeshes = bots.filter(b => b.team === 'NS').map(b => b.group);
+      const hits = raycaster.intersectObjects(enemyMeshes, true);
+
+      const quizHud = document.getElementById('quiz-hud');
+      if (hits.length > 0) {
+        let hitObj = hits[0].object;
+        while (hitObj.parent && !bots.find(b => b.group === hitObj)) {
+          hitObj = hitObj.parent;
+        }
+        const targetBot = bots.find(b => b.group === hitObj);
+        if (targetBot && targetBot.frozenTimer <= 0 && targetBot.immuneTimer <= 0) {
+          if (lockedEnemy !== targetBot) {
+            lockedEnemy = targetBot;
+            document.getElementById('quiz-target-name').textContent = `🎯 鎖定目標：${targetBot.name}（按 1~4 作答）`;
+            document.getElementById('quiz-question').textContent = targetBot.question.q;
+            const optsHtml = targetBot.question.opts.map((opt, idx) =>
+              `<div class="quiz-opt"><span>${idx + 1}.</span>${opt}</div>`
+            ).join('');
+            document.getElementById('quiz-options').innerHTML = optsHtml;
+          }
+          quizHud.style.display = 'block';
+          return;
+        }
+      }
+      lockedEnemy = null;
+      quizHud.style.display = 'none';
+    }
+
+    let lastTime = performance.now();
+    let scoreTickAccum = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now;
+
+      if (gameRunning && timeRemaining > 0) {
+        timeRemaining -= dt;
+        if (timeRemaining <= 0) {
+          timeRemaining = 0;
+          endGame();
+        }
+
+        const mins = String(Math.floor(timeRemaining / 60)).padStart(2, '0');
+        const secs = String(Math.floor(timeRemaining % 60)).padStart(2, '0');
+        document.getElementById('timer').textContent = `${mins}:${secs}`;
+
+        if (player.frozenTimer > 0) player.frozenTimer = Math.max(0, player.frozenTimer - dt);
+        if (player.immuneTimer > 0) player.immuneTimer = Math.max(0, player.immuneTimer - dt);
+        if (player.overheatTimer > 0) {
+          player.overheatTimer = Math.max(0, player.overheatTimer - dt);
+          document.getElementById('crosshair').classList.add('overheated');
+        } else {
+          document.getElementById('crosshair').classList.remove('overheated');
+        }
+
+        if (player.frozenTimer <= 0) {
+          const speed = 9.0 * dt;
+          const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+          const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+          const move = new THREE.Vector3();
+
+          if (keys['KeyW']) move.add(forward);
+          if (keys['KeyS']) move.sub(forward);
+          if (keys['KeyD']) move.add(right);
+          if (keys['KeyA']) move.sub(right);
+
+          // 手機搖桿：y 向上(負) = 前進，x 向右(正) = 右移
+          if (typeof moveStick !== 'undefined' && moveStick.active || (typeof moveStick !== 'undefined' && (Math.abs(moveStick.x) > 0.01 || Math.abs(moveStick.y) > 0.01))) {
+            move.addScaledVector(forward, -moveStick.y);
+            move.addScaledVector(right, moveStick.x);
+          }
+
+          if (move.lengthSq() > 0) {
+            move.normalize().multiplyScalar(speed);
+            const nextX = player.pos.x + move.x;
+            const nextZ = player.pos.z + move.z;
+            if (!checkWallCollision(nextX, player.pos.z)) player.pos.x = nextX;
+            if (!checkWallCollision(player.pos.x, nextZ)) player.pos.z = nextZ;
+          }
+        }
+
+        camera.position.copy(player.pos);
+        const euler = new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ');
+        camera.quaternion.setFromEuler(euler);
+
+        for (const bot of bots) {
+          if (bot.frozenTimer > 0) {
+            bot.frozenTimer -= dt;
+            bot.bodyMat.color.setHex(0x7dd3fc);
+            if (bot.frozenTimer <= 0) {
+              bot.frozenTimer = 0;
+              bot.immuneTimer = 2.0;
+              bot.bodyMat.color.setHex(bot.baseColor);
+            }
+          } else {
+            if (bot.immuneTimer > 0) {
+              bot.immuneTimer = Math.max(0, bot.immuneTimer - dt);
+              bot.shieldMesh.visible = true;
+            } else {
+              bot.shieldMesh.visible = false;
+            }
+
+            const toTarget = new THREE.Vector3().subVectors(bot.moveTarget, bot.group.position);
+            toTarget.y = 0;
+            if (toTarget.length() < 1.2) {
+              bot.moveTarget.set((Math.random()-0.5)*16, 0, (Math.random()-0.5)*16);
+            } else {
+              toTarget.normalize().multiplyScalar(5.5 * dt);
+              const nx = bot.group.position.x + toTarget.x;
+              const nz = bot.group.position.z + toTarget.z;
+              if (!checkWallCollision(nx, nz)) {
+                bot.group.position.x = nx;
+                bot.group.position.z = nz;
+              } else {
+                bot.moveTarget.set((Math.random()-0.5)*24, 0, (Math.random()-0.5)*24);
+              }
+            }
+
+            bot.aiThinkTimer -= dt;
+            if (bot.aiThinkTimer <= 0) {
+              bot.aiThinkTimer = 4.5 + Math.random() * 4.5;
+              if (bot.team === 'NS' && player.frozenTimer <= 0 && player.immuneTimer <= 0 && Math.random() < 0.22) {
+                player.frozenTimer = 3.0;
+                showBanner(`❄️ 護理系答對了你頭上的電機題！你被定身 3 秒！`, '#38bdf8');
+                setTimeout(() => { player.immuneTimer = 2.0; }, 3000);
+              } else {
+                                const enemies = bots.filter(b => b.team !== bot.team && b.frozenTimer <= 0 && b.immuneTimer <= 0);
+                if (enemies.length > 0 && Math.random() < 0.35) {
+                  const victim = enemies[Math.floor(Math.random() * enemies.length)];
+                  victim.frozenTimer = 3.0;
+                  assignNewQuestion(victim);
+                }
+              }
+            }
+          }
+        }
+
+        scoreTickAccum += dt;
+        if (scoreTickAccum >= 1.0) {
+          scoreTickAccum -= 1.0;
+
+          if (player.frozenTimer <= 0) {
+            const distToCenter = Math.hypot(player.pos.x, player.pos.z);
+            scoreEE += distToCenter <= zoneRadius ? 3 : 1;
+          }
+
+          for (const bot of bots) {
+            if (bot.frozenTimer <= 0) {
+              const dist = Math.hypot(bot.group.position.x, bot.group.position.z);
+              const pts = dist <= zoneRadius ? 3 : 1;
+              if (bot.team === 'EE') scoreEE += pts;
+              else scoreNS += pts;
+            }
+          }
+
+          document.getElementById('score-ee').textContent = Math.floor(scoreEE);
+          document.getElementById('score-ns').textContent = Math.floor(scoreNS);
+        }
+
+        updateTargetLock();
+      }
+
+      for (const bot of bots) {
+        const headPos = bot.group.position.clone().add(new THREE.Vector3(0, 2.75, 0));
+        headPos.project(camera);
+
+        if (headPos.z > 1) {
+          bot.labelEl.style.display = 'none';
+        } else {
+          bot.labelEl.style.display = 'block';
+          const x = (headPos.x * 0.5 + 0.5) * window.innerWidth;
+          const y = (-headPos.y * 0.5 + 0.5) * window.innerHeight;
+          bot.labelEl.style.left = `${x}px`;
+          bot.labelEl.style.top = `${y}px`;
+
+          if (bot.frozenTimer > 0) {
+            const rescueHint = bot.team === 'EE' ? ' [靠近按 F 救援]' : '';
+            bot.labelEl.innerHTML = `<span style="color:#7dd3fc;font-weight:bold;">❄️ 定身中 ${bot.frozenTimer.toFixed(1)}s${rescueHint}</span>`;
+          } else if (bot.immuneTimer > 0) {
+            bot.labelEl.innerHTML = `<span style="color:#facc15;">🛡️ 無敵護盾 ${bot.immuneTimer.toFixed(1)}s</span>`;
+          } else if (bot.team === 'NS') {
+            bot.labelEl.innerHTML = `<div style="color:#f472b6;font-weight:bold;">${bot.name}</div><div>❓ ${bot.question.q}</div>`;
+          } else {
+            bot.labelEl.innerHTML = `<div style="color:#38bdf8;font-weight:bold;">${bot.name}</div><div style="font-size:11px;color:#94a3b8;">自由計分中</div>`;
+          }
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    function endGame() {
+      gameRunning = false;
+      document.exitPointerLock();
+      overlay.style.display = 'flex';
+      const winText = scoreEE > scoreNS ? '🎉 電機系（藍隊）獲勝！' : (scoreNS > scoreEE ? '🩺 護理系（粉紅隊）獲勝！' : '🤝 雙方平手！');
+      overlay.querySelector('h1').textContent = winText;
+      overlay.querySelector('p').innerHTML = `最終自由分數結算：<br/>⚡ 電機系：<b>${scoreEE} 分</b> ｜ 🩺 護理系：<b>${scoreNS} 分</b>`;
+      startBtn.textContent = '再玩一局';
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      }, 150);
+      // 遊戲進行中時，若為手機嘗試維持橫向
+      try {
+        const isMobile = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        if (gameRunning && isMobile && screen.orientation && screen.orientation.lock) {
+          const p = screen.orientation.lock('landscape');
+          if (p && p.catch) p.catch(function () {});
+        }
+      } catch (e) {}
+    });
+
+    animate(performance.now());
+  </script>
+</body>
+</html>
+
+
