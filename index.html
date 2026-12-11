@@ -331,24 +331,52 @@
   </div>
 
   <script src="./three.min.js"></script>
+  <script src="./questions.js"></script>
   <script>
-    const NURSING_QUESTIONS = [
-      { q: "靜脈注射的英文醫學縮寫是？", opts: ["IM", "IV", "SC", "PO"], ans: 1 },
-      { q: "成人正常安靜狀態下的心跳速率範圍？", opts: ["40-50 次/分", "60-100 次/分", "110-130 次/分", "140-160 次/分"], ans: 1 },
-      { q: "急救口訣 CPR 中，胸部按壓與吹氣的比例為？", opts: ["15 : 2", "30 : 2", "50 : 5", "10 : 1"], ans: 1 },
-      { q: "測量血壓時，壓脈帶應綁在手肘窩上方幾公分？", opts: ["0.5 公分", "2-3 公分", "10 公分", "直接壓在關節上"], ans: 1 },
-      { q: "下列何者屬於「無菌技術」的正確原則？", opts: ["無菌區低於腰部仍算無菌", "轉身背對無菌區不影響", "潮濕的無菌包視為已染污", "手可以越過無菌區上方"], ans: 2 },
-      { q: "胰島素（Insulin）最常採用的給藥途徑是？", opts: ["皮下注射 (SC)", "肌肉注射 (IM)", "動脈注射", "口服吞嚥"], ans: 0 },
-      { q: "成人正常體溫（耳溫）超過幾度通常定義為發燒？", opts: ["36.5°C", "37.0°C", "38.0°C", "39.5°C"], ans: 2 },
-      { q: "護理交班常用的 SBAR 溝通模式，R 代表什麼？", opts: ["Room 房號", "Recommendation 建議", "Rest 休息", "Record 病歷號"], ans: 1 }
-    ];
+    // 題庫從外部檔案 questions.js 載入（同資料夾，離線可用）
+    const DEFAULT_QUESTIONS = {
+      NURSING_QUESTIONS: [
+        { q: "洗手搓泡泡至少要搓多久才比較乾淨？", opts: ["3 秒", "10 秒", "20 秒", "5 分鐘"], ans: 2 },
+        { q: "人體最大的器官是什麼？", opts: ["心臟", "皮膚", "肝臟", "肺臟"], ans: 1 }
+      ],
+      EE_QUESTIONS: [
+        { q: "手機沒電時，最有效的解決方法是？", opts: ["對它加油打氣", "幫它充電", "把它放冰箱", "搖一搖就好"], ans: 1 },
+        { q: "Wi-Fi 最主要的用途是什麼？", opts: ["無線網路連線", "煮飯", "量血壓", "洗衣服"], ans: 0 }
+      ]
+    };
 
-    const EE_QUESTIONS = [
-      { q: "歐姆定律的公式為 V = I × R，若 R=10Ω、I=2A，電壓 V 為？", opts: ["5V", "12V", "20V", "0.2V"], ans: 2 },
-      { q: "數位邏輯中，兩輸入皆為 1 輸出才為 1 的閘是？", opts: ["OR 閘", "AND 閘", "XOR 閘", "NOT 閘"], ans: 1 },
-      { q: "電容（Capacitor）在電路中的基本單位是？", opts: ["亨利 (H)", "歐姆 (Ω)", "法拉 (F)", "韋伯 (Wb)"], ans: 2 },
-      { q: "台灣一般家用插座的交流電頻率為多少 Hz？", opts: ["50 Hz", "60 Hz", "100 Hz", "120 Hz"], ans: 1 }
-    ];
+    function loadQuestionBank() {
+      const src = (window.GAME_QUESTIONS && typeof window.GAME_QUESTIONS === 'object') ? window.GAME_QUESTIONS : DEFAULT_QUESTIONS;
+      const nursing = Array.isArray(src.NURSING_QUESTIONS) && src.NURSING_QUESTIONS.length ? src.NURSING_QUESTIONS : DEFAULT_QUESTIONS.NURSING_QUESTIONS;
+      const ee = Array.isArray(src.EE_QUESTIONS) && src.EE_QUESTIONS.length ? src.EE_QUESTIONS : DEFAULT_QUESTIONS.EE_QUESTIONS;
+      return { nursing, ee };
+    }
+
+    function shuffle(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+      }
+      return a;
+    }
+
+    const QUESTION_BANK = loadQuestionBank();
+    // 每次開局隨機洗牌題目
+    let NURSING_POOL = shuffle(QUESTION_BANK.nursing);
+    let EE_POOL = shuffle(QUESTION_BANK.ee);
+    let nursingDeckIndex = 0;
+    let eeDeckIndex = 0;
+
+    function nextQuestionFromPool(poolName) {
+      if (poolName === 'NS') {
+        if (nursingDeckIndex >= NURSING_POOL.length) { NURSING_POOL = shuffle(QUESTION_BANK.nursing); nursingDeckIndex = 0; }
+        return NURSING_POOL[nursingDeckIndex++];
+      } else {
+        if (eeDeckIndex >= EE_POOL.length) { EE_POOL = shuffle(QUESTION_BANK.ee); eeDeckIndex = 0; }
+        return EE_POOL[eeDeckIndex++];
+      }
+    }
 
     let gameRunning = false;
     let timeRemaining = 90;
@@ -465,8 +493,7 @@
     }
 
     function assignNewQuestion(bot) {
-      const pool = bot.team === 'NS' ? NURSING_QUESTIONS : EE_QUESTIONS;
-      bot.question = pool[Math.floor(Math.random() * pool.length)];
+      bot.question = nextQuestionFromPool(bot.team);
     }
 
     spawnBot('電機系-阿哲', 'EE', -6, 16);
@@ -817,12 +844,29 @@
     }
 
     const raycaster = new THREE.Raycaster();
+    let quizVisibleUntil = 0;
+
+    function showQuestionForBot(targetBot) {
+      lockedEnemy = targetBot;
+      document.getElementById('quiz-target-name').textContent = `🎯 鎖定目標：${targetBot.name}（按 1~4 作答 / 手機用放大鏡）`;
+      document.getElementById('quiz-question').textContent = targetBot.question.q;
+      const optsHtml = targetBot.question.opts.map((opt, idx) =>
+        `<div class="quiz-opt"><span>${idx + 1}.</span>${opt}</div>`
+      ).join('');
+      document.getElementById('quiz-options').innerHTML = optsHtml;
+      document.getElementById('quiz-hud').style.display = 'block';
+      quizVisibleUntil = performance.now() + 2000; // 至少顯示2秒
+    }
+
     function updateTargetLock() {
       raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
       const enemyMeshes = bots.filter(b => b.team === 'NS').map(b => b.group);
       const hits = raycaster.intersectObjects(enemyMeshes, true);
 
       const quizHud = document.getElementById('quiz-hud');
+      const nowMs = performance.now();
+
+      let aimedBot = null;
       if (hits.length > 0) {
         let hitObj = hits[0].object;
         while (hitObj.parent && !bots.find(b => b.group === hitObj)) {
@@ -830,23 +874,36 @@
         }
         const targetBot = bots.find(b => b.group === hitObj);
         if (targetBot && targetBot.frozenTimer <= 0 && targetBot.immuneTimer <= 0) {
-          if (lockedEnemy !== targetBot) {
-            lockedEnemy = targetBot;
-            document.getElementById('quiz-target-name').textContent = `🎯 鎖定目標：${targetBot.name}（按 1~4 作答）`;
-            document.getElementById('quiz-question').textContent = targetBot.question.q;
-            const optsHtml = targetBot.question.opts.map((opt, idx) =>
-              `<div class="quiz-opt"><span>${idx + 1}.</span>${opt}</div>`
-            ).join('');
-            document.getElementById('quiz-options').innerHTML = optsHtml;
-          }
-          quizHud.style.display = 'block';
-          return;
+          aimedBot = targetBot;
         }
       }
+
+      if (aimedBot) {
+        if (lockedEnemy !== aimedBot) {
+          showQuestionForBot(aimedBot);
+        } else {
+          // 同一目標時持續顯示，並刷新最小顯示時間
+          quizHud.style.display = 'block';
+          quizVisibleUntil = Math.max(quizVisibleUntil, nowMs + 200);
+        }
+        return;
+      }
+
+      // 沒有瞄準到新目標時，保留目前題目至少2秒
+      if (lockedEnemy && nowMs < quizVisibleUntil) {
+        // 若原目標已凍結/免疫就提前隱藏
+        if (lockedEnemy.frozenTimer > 0 || lockedEnemy.immuneTimer > 0) {
+          lockedEnemy = null;
+          quizHud.style.display = 'none';
+          return;
+        }
+        quizHud.style.display = 'block';
+        return;
+      }
+
       lockedEnemy = null;
       quizHud.style.display = 'none';
     }
-
     let lastTime = performance.now();
     let scoreTickAccum = 0;
 
@@ -908,7 +965,8 @@
         for (const bot of bots) {
           if (bot.frozenTimer > 0) {
             bot.frozenTimer -= dt;
-            bot.bodyMat.color.setHex(0x7dd3fc);
+            // 凍結顏色：護理隊(粉)凍結變紅色，電機隊(藍)凍結維持冰藍色
+            bot.bodyMat.color.setHex(bot.team === 'NS' ? 0xef4444 : 0x7dd3fc);
             if (bot.frozenTimer <= 0) {
               bot.frozenTimer = 0;
               bot.immuneTimer = 2.0;
